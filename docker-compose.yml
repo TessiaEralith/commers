@@ -128,11 +128,17 @@ services:
       POSTGRES_PORT: 5432
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      CH_HOST: clickhouse
+      CH_PORT: "8123"
+      CH_DATABASE: ${CLICKHOUSE_DB:-ecommerce}
+      CH_USER: ${CLICKHOUSE_USER:-ecommerce}
+      CH_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
     ports:
       - "${SUPERSET_PORT:-8088}:8088"
     volumes:
       - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
       - ./superset/bootstrap.sh:/app/docker/bootstrap.sh:ro
+      - ./superset/provision.py:/app/docker/provision.py:ro
     command: ["/bin/bash", "/app/docker/bootstrap.sh"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=5)"]
