@@ -71,7 +71,11 @@ class ProvisioningStructureTests(unittest.TestCase):
         self.assertFalse(charts[0]["params"]["area"])
         self.assertFalse(charts[0]["params"]["markerEnabled"])
         self.assertEqual(charts[1]["params"]["groupby"], ["main_category"])
-        self.assertEqual(charts[1]["params"]["metric"], "revenue_rub")
+        pie_metric = charts[1]["params"]["metric"]
+        self.assertEqual(pie_metric["expressionType"], "SQL")
+        self.assertEqual(pie_metric["sqlExpression"], "SUM(order_amount_rub)")
+        self.assertEqual(pie_metric["label"], "Выручка, ₽")
+        self.assertTrue(pie_metric["hasCustomLabel"])
         self.assertFalse(charts[1]["params"]["show_labels"])
         self.assertTrue(charts[1]["params"]["show_legend"])
         self.assertEqual(charts[1]["params"]["legendOrientation"], "right")
@@ -113,6 +117,15 @@ class ProvisioningStructureTests(unittest.TestCase):
         self.assertEqual(category_chart["viz_type"], "pie")
         self.assertEqual(category_chart["params"]["granularity_sqla"], "order_timestamp")
         self.assertNotIn("time_grain_sqla", category_chart["params"])
+
+    def test_dashboard_tooltip_css_restores_spacing_after_html_sanitization(self):
+        css = module.DASHBOARD_TOOLTIP_CSS
+        self.assertIn(".echarts-tooltip table td", css)
+        self.assertIn("padding: 4px 8px", css)
+        self.assertIn("padding-left: 14px", css)
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        self.assertIn("dashboard.css = DASHBOARD_TOOLTIP_CSS", source)
+
 
 
 if __name__ == "__main__":

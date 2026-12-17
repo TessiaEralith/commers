@@ -18,6 +18,33 @@ DATABASE_NAME = "ecommerce_clickhouse"
 DASHBOARD_SLUG = "ecommerce-overview"
 DASHBOARD_TITLE = "E-commerce | Обзор интернет-магазина"
 
+# Superset 5.0.0 strips inline styles from table/tr/td inside ECharts tooltips.
+# Re-add the spacing through dashboard CSS, outside the sanitized tooltip HTML.
+DASHBOARD_TOOLTIP_CSS = """
+/* Workaround for Apache Superset 5.0.0 tooltip spacing regression (#34198). */
+.echarts-tooltip table {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+}
+.echarts-tooltip table td {
+  padding: 4px 8px !important;
+  white-space: nowrap !important;
+  vertical-align: middle !important;
+}
+.echarts-tooltip table td:first-child {
+  padding-left: 0 !important;
+  text-align: left !important;
+  font-weight: 600 !important;
+}
+.echarts-tooltip table td:nth-child(2),
+.echarts-tooltip table td:nth-child(3) {
+  text-align: right !important;
+}
+.echarts-tooltip table td + td {
+  padding-left: 14px !important;
+}
+"""
+
 
 def _required_env(name: str, default: str | None = None) -> str:
     value = os.getenv(name, default)
@@ -258,7 +285,12 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
                 # still constrain orders by order_timestamp.
                 "granularity_sqla": "order_timestamp",
                 "time_range": "Last 7 days",
-                "metric": orders_metric,
+                "metric": {
+                    "expressionType": "SQL",
+                    "sqlExpression": "SUM(order_amount_rub)",
+                    "label": "Выручка, ₽",
+                    "hasCustomLabel": True,
+                },
                 "groupby": ["main_category"],
                 "row_limit": 10,
                 "sort_by_metric": True,
@@ -402,6 +434,7 @@ def _create_or_update_dashboard(db: Any, Dashboard: Any, admin: Any,
     }
 
     dashboard.dashboard_title = DASHBOARD_TITLE
+    dashboard.css = DASHBOARD_TOOLTIP_CSS
     dashboard.description = (
         "Мониторинг выручки, заказов, категорий и покупателей. "
         "Линейный график построен на Materialized View ClickHouse; KPI выручки показан в миллиардах рублей. "
