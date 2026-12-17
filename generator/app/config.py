@@ -41,7 +41,7 @@ class Settings:
     seed: int
     batch_size: int
     interval_seconds: float
-    orders_per_batch: int
+    target_orders_per_day: float
     anomaly_probability: float
     startup_backfill_days: int
     initial_customers: int
@@ -95,12 +95,14 @@ class Settings:
             seed=_int("GENERATOR_SEED", 42, minimum=0),
             batch_size=_int("GENERATOR_BATCH_SIZE", 250, minimum=1),
             interval_seconds=interval,
-            orders_per_batch=_int("GENERATOR_ORDERS_PER_BATCH", 8, minimum=1),
+            target_orders_per_day=_float(
+                "GENERATOR_TARGET_ORDERS_PER_DAY", 10000.0, minimum=1.0
+            ),
             anomaly_probability=anomaly_probability,
             startup_backfill_days=_int("GENERATOR_STARTUP_BACKFILL_DAYS", 7, minimum=0),
             initial_customers=_int("GENERATOR_INITIAL_CUSTOMERS", 1000, minimum=1),
             backfill_orders_per_day=_int(
-                "GENERATOR_BACKFILL_ORDERS_PER_DAY", 300, minimum=0
+                "GENERATOR_BACKFILL_ORDERS_PER_DAY", 10000, minimum=0
             ),
             conversion_rate=conversion_rate,
             new_customer_probability=new_customer_probability,

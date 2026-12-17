@@ -302,11 +302,9 @@ git check-ignore -v .env
 git status --short
 ```
 
-## Скриншоты для сдачи
+## Скриншоты 
 
-Добавь реальные снимки своей запущенной системы:
-
-- `docs/screenshots/superset-dashboard.png` — открытый дашборд Superset с фильтрами и четырьмя визуализациями;
-- `docs/screenshots/jupyter-analysis.png` — ноутбук после `Run All`, с графиками и выводом по аномалиям.
-
-Не используй макеты или демонстрационные изображения вместо результатов собственного запуска. Подробности — в `docs/screenshots/README.md`.
+![Superset dashboard](docs/screenshots/superset-dashboard.jpg)
+![Jupyter analysis](docs/screenshots/jupyter-analysis.jpg)
+![Jupyter analysis2](docs/screenshots/jupyter-analysis2.jpg)
+![Jupyter analysis3](docs/screenshots/jupyter-analysis3.jpg)

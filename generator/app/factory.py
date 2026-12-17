@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from .dynamics import sample_time_in_day
+from .dynamics import sample_time_in_day, sample_time_until
 
 CUSTOMER_COLUMNS = (
     "user_id", "registered_at", "age", "gender", "city_tier",
@@ -45,7 +45,12 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 class DataFactory:
-    """Deterministic factory. Persisted ID counters are supplied by the writer."""
+    """Generate deterministic attributes and collision-resistant session IDs.
+
+    Persisted ID counters are supplied by the writer. Random business attributes
+    remain seedable for reproducible tests, while session identifiers deliberately
+    use uuid4 so a process restart can never replay an old session key.
+    """
 
     def __init__(
         self,
@@ -56,7 +61,9 @@ class DataFactory:
         anomaly_probability: float,
     ) -> None:
         self.rng = rng
-        self.customers = customers
+        # ReplacingMergeTree FINAL does not promise a row order. Stable ordering
+        # keeps seeded customer selection deterministic across process restarts.
+        self.customers = sorted(customers, key=lambda customer: customer["user_id"])
         self.next_user_number = next_user_number
         self.next_order_number = next_order_number
         self.anomaly_probability = anomaly_probability
@@ -107,6 +114,7 @@ class DataFactory:
         conversion_rate: float,
         reference_time: datetime,
         non_conversion_day: date | None = None,
+        non_conversion_end: datetime | None = None,
     ) -> tuple[list[list[Any]], list[list[Any]]]:
         """Generate extra non-converting sessions plus one converting session per order."""
         orders_count = len(order_timestamps)
@@ -127,7 +135,12 @@ class DataFactory:
         for _ in range(session_count - orders_count):
             customer = self._choose_customer()
             if non_conversion_day is not None:
-                moment = sample_time_in_day(self.rng, non_conversion_day)
+                if non_conversion_end is None:
+                    moment = sample_time_in_day(self.rng, non_conversion_day)
+                else:
+                    moment = sample_time_until(
+                        self.rng, non_conversion_day, non_conversion_end
+                    )
             else:
                 moment = reference_time - timedelta(seconds=self.rng.randrange(0, 3600))
             session = self._session(customer, moment, is_anomaly=False)
@@ -141,10 +154,20 @@ class DataFactory:
         order_count: int,
         conversion_rate: float,
         now: datetime,
+        end_time: datetime | None = None,
     ) -> tuple[list[list[Any]], list[list[Any]]]:
-        timestamps = sorted(sample_time_in_day(self.rng, day) for _ in range(order_count))
+        if order_count <= 0:
+            return [], []
+        if end_time is None:
+            timestamps = sorted(sample_time_in_day(self.rng, day) for _ in range(order_count))
+        else:
+            timestamps = sorted(
+                sample_time_until(self.rng, day, end_time)
+                for _ in range(order_count)
+            )
         return self.generate_bundle(
-            timestamps, conversion_rate, now, non_conversion_day=day
+            timestamps, conversion_rate, now, non_conversion_day=day,
+            non_conversion_end=end_time,
         )
 
     def _choose_customer(self) -> dict[str, Any]:
@@ -187,7 +210,9 @@ class DataFactory:
         promo_probability += 0.04 * int(customer["loyalty_level"] >= 2)
         promo_used = int(self.rng.random() < min(promo_probability, 0.8))
         return {
-            "session_id": uuid.UUID(int=self.rng.getrandbits(128), version=4),
+            # Do not derive identifiers from the seeded RNG: the RNG is recreated
+            # after restart and would replay session IDs for different users.
+            "session_id": uuid.uuid4(),
             "user_id": customer["user_id"],
             "session_timestamp": moment,
             "traffic_source": traffic_source,

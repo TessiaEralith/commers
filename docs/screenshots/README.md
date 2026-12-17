@@ -10,6 +10,6 @@
 После добавления снимков вставь их в README:
 
 ```markdown
-![Superset dashboard](docs/screenshots/superset-dashboard.png)
-![Jupyter analysis](docs/screenshots/jupyter-analysis.png)
+![Superset dashboard](docs/screenshots/superset-dashboard.jpg)
+![Jupyter analysis](docs/screenshots/jupyter-analysis.jpg)
 ```

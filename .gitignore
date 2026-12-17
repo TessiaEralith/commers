@@ -13,4 +13,3 @@ __pycache__/
 *.log
 logs/
 artifacts/*.json
-scripts/

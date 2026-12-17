@@ -11,7 +11,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "generator"))
 
-from app.dynamics import activity_multiplier, backfill_dates, daily_trend_factor, sample_time_in_day
+from app.dynamics import (
+    activity_multiplier, backfill_dates, daily_trend_factor,
+    sample_poisson, sample_time_in_day, sample_time_until,
+)
 from app.factory import (
     CUSTOMER_COLUMNS,
     ORDER_COLUMNS,
@@ -120,6 +123,73 @@ class GeneratorFactoryTests(unittest.TestCase):
         first = self.now.date() - timedelta(days=7)
         last = self.now.date() - timedelta(days=1)
         self.assertGreater(daily_trend_factor(last, first), daily_trend_factor(first, first))
+
+    def test_session_ids_are_unique_across_same_seed_restarts(self) -> None:
+        seed_factory = DataFactory(random.Random(101), [], 10001, 500001, 0.0)
+        seed_factory.customer_rows(30, self.now)
+        customers = list(seed_factory.customers)
+        timestamps = [self.now - timedelta(seconds=60 - index) for index in range(12)]
+
+        first_process = DataFactory(random.Random(42), list(reversed(customers)), 10031, 500001, 0.0)
+        restarted_process = DataFactory(random.Random(42), customers, 10031, 500001, 0.0)
+        self.assertEqual(
+            [item["user_id"] for item in first_process.customers],
+            [item["user_id"] for item in restarted_process.customers],
+        )
+
+        sessions_a, orders_a = first_process.generate_bundle(timestamps, 0.25, self.now)
+        sessions_b, orders_b = restarted_process.generate_bundle(timestamps, 0.25, self.now)
+        ids_a = {row[0] for row in sessions_a}
+        ids_b = {row[0] for row in sessions_b}
+        self.assertTrue(ids_a.isdisjoint(ids_b))
+
+        sessions_by_id = {row[0]: row[1] for row in sessions_a + sessions_b}
+        for order in orders_a + orders_b:
+            self.assertEqual(sessions_by_id[order[1]], order[2])
+
+        # Seeded business attributes/customer assignments remain reproducible;
+        # only globally unique session keys differ across process restarts.
+        normalized_a = [(row[0], row[2], row[3], row[4:]) for row in orders_a]
+        normalized_b = [(row[0], row[2], row[3], row[4:]) for row in orders_b]
+        self.assertEqual(normalized_a, normalized_b)
+
+    def test_factory_sorts_loaded_customers(self) -> None:
+        customers = [
+            {"user_id": f"USR_{number:05d}", "loyalty_level": 0}
+            for number in (10003, 10001, 10002)
+        ]
+        factory = DataFactory(random.Random(1), customers, 10004, 500001, 0.0)
+        self.assertEqual(
+            [row["user_id"] for row in factory.customers],
+            ["USR_10001", "USR_10002", "USR_10003"],
+        )
+
+    def test_poisson_sampler_has_configured_mean(self) -> None:
+        rng = random.Random(2026)
+        values = [sample_poisson(rng, 0.23) for _ in range(20000)]
+        observed_mean = sum(values) / len(values)
+        self.assertAlmostEqual(observed_mean, 0.23, delta=0.015)
+
+    def test_poisson_sampler_handles_zero_rate(self) -> None:
+        self.assertEqual(sample_poisson(random.Random(1), 0.0), 0)
+
+    def test_partial_day_backfill_never_creates_future_sessions_or_orders(self) -> None:
+        day = self.now.date()
+        end_time = self.now - timedelta(hours=2)
+        sessions, orders = self.factory.generate_backfill_day(
+            day, 20, 0.25, self.now, end_time=end_time
+        )
+        self.assertEqual(len(orders), 20)
+        self.assertEqual(len(sessions), 80)
+        self.assertTrue(all(row[3] < end_time for row in orders))
+        self.assertTrue(all(row[2] < end_time for row in sessions if row[2].date() == day))
+
+    def test_sample_time_until_respects_partial_day_boundary(self) -> None:
+        end_time = self.now - timedelta(hours=3, minutes=17)
+        samples = [sample_time_until(random.Random(index), self.now.date(), end_time)
+                   for index in range(100)]
+        self.assertTrue(all(sample < end_time for sample in samples))
+        self.assertTrue(all(sample.date() == self.now.date() for sample in samples))
 
 
 if __name__ == "__main__":

@@ -48,6 +48,8 @@ class FinalValidationContractTests(unittest.TestCase):
     def test_relationships_are_checked_by_both_keys(self) -> None:
         self.assertIn("o.user_id = c.user_id", module.LINKS_QUERY)
         self.assertIn("o.session_id = s.session_id AND o.user_id = s.user_id", module.LINKS_QUERY)
+        self.assertIn("duplicate_session_ids", module.LINKS_QUERY)
+        self.assertIn("HAVING count() > 1", module.LINKS_QUERY)
 
     def test_cli_has_snapshot_and_verify_commands(self) -> None:
         parser = module.build_parser()
