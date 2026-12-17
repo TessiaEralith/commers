@@ -17,14 +17,15 @@ class ProvisioningStructureTests(unittest.TestCase):
         self.assertEqual(uri, "clickhousedb://shop%20user@clickhouse:8123/ecommerce")
         self.assertNotIn("password", uri)
 
-    def test_native_filters_target_both_datasets(self):
+    def test_native_filters_keep_category_filter_without_stale_global_time_filter(self):
         filters = module.build_native_filters(11, 12)
-        self.assertEqual(len(filters), 2)
-        self.assertEqual(filters[0]["filterType"], "filter_time")
+        self.assertEqual(len(filters), 1)
+        self.assertEqual(filters[0]["filterType"], "filter_select")
         self.assertEqual(
-            [item["datasetId"] for item in filters[1]["targets"]], [11, 12]
+            [item["datasetId"] for item in filters[0]["targets"]], [11, 12]
         )
-        self.assertTrue(filters[1]["controlValues"]["multiSelect"])
+        self.assertTrue(filters[0]["controlValues"]["multiSelect"])
+        self.assertNotIn("filter_time", {item["filterType"] for item in filters})
 
     def test_dashboard_layout_contains_four_charts(self):
         charts = [
@@ -88,6 +89,7 @@ class ProvisioningStructureTests(unittest.TestCase):
         source = MODULE_PATH.read_text(encoding="utf-8")
         self.assertIn("dataset.cache_timeout = -1", source)
         self.assertIn("chart.cache_timeout = -1", source)
+        self.assertIn("database.cache_timeout = -1", source)
 
     def test_kpi_is_scaled_to_billions_and_uses_small_font(self):
         from types import SimpleNamespace
@@ -117,6 +119,20 @@ class ProvisioningStructureTests(unittest.TestCase):
         self.assertEqual(category_chart["viz_type"], "pie")
         self.assertEqual(category_chart["params"]["granularity_sqla"], "order_timestamp")
         self.assertNotIn("time_grain_sqla", category_chart["params"])
+
+    def test_dashboard_refresh_is_enabled_and_timestamps_are_visible(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        self.assertIn('"refresh_frequency": 30', source)
+        self.assertIn('"show_chart_timestamps": True', source)
+
+    def test_trend_uses_relative_time_range(self):
+        from types import SimpleNamespace
+
+        charts = module._chart_specs(SimpleNamespace(), SimpleNamespace())
+        self.assertEqual(charts[0]["params"]["time_range"], "Last 7 days")
+        self.assertEqual(charts[1]["params"]["time_range"], "Last 7 days")
+        self.assertEqual(charts[2]["params"]["time_range"], "Last 7 days")
+        self.assertEqual(charts[3]["params"]["time_range"], "Last 7 days")
 
     def test_dashboard_tooltip_css_restores_spacing_after_html_sanitization(self):
         css = module.DASHBOARD_TOOLTIP_CSS

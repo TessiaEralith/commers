@@ -12,5 +12,5 @@ __pycache__/
 .DS_Store
 *.log
 logs/
+artifacts/*.json
 scripts/
-docs/

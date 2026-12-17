@@ -1,0 +1,13 @@
+# Merge these entries into the EXISTING `superset` service in docker-compose.yml.
+# Do not replace the whole service: preserve your current build, ports, network,
+# PostgreSQL/Redis dependencies, healthcheck and config/bootstrap mounts.
+services:
+  superset:
+    environment:
+      CH_HOST: clickhouse
+      CH_PORT: "8123"
+      CH_DATABASE: ${CLICKHOUSE_DB:-ecommerce}
+      CH_USER: ${CLICKHOUSE_USER:-ecommerce}
+      CH_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+    volumes:
+      - ./superset/provision.py:/app/docker/provision.py:ro
