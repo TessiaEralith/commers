@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# The service starts only after Postgres and Redis healthchecks pass.
+# The service starts only after Postgres, Redis and ClickHouse healthchecks pass.
 echo "[superset] Applying metadata database migrations..."
 superset db upgrade
 
@@ -18,5 +18,9 @@ else
 fi
 
 superset init
+
+echo "[superset] Provisioning ClickHouse connection, datasets, charts and dashboard..."
+/app/.venv/bin/python /app/docker/provision.py
+
 echo "[superset] Initialization complete; starting web server."
 exec /usr/bin/run-server.sh
