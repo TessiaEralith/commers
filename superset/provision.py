@@ -63,21 +63,17 @@ def build_clickhouse_uri(
 
 
 def build_native_filters(orders_dataset_id: int, aggregate_dataset_id: int) -> list[dict[str, Any]]:
-    """Dashboard-wide time and category filters for both physical datasets."""
+    """Keep the category filter interactive; chart-relative time ranges stay live.
+
+    A dashboard-wide time filter is intentionally omitted. Its selected range is
+    preserved as dashboard filter state during timed refresh, which can leave the
+    effective upper bound at the time the dashboard was opened. Each chart instead
+    owns a relative `time_range` (for example, `Last 7 days`) that is resolved when
+    the chart query is executed. The category filter satisfies the assignment's
+    interactive-filter requirement without pinning the live time boundary.
+    """
     scope = {"rootPath": ["ROOT_ID"], "excluded": []}
     return [
-        {
-            "id": "NATIVE_FILTER-TIME-RANGE",
-            "name": "Период",
-            "filterType": "filter_time",
-            "targets": [{}],
-            "defaultDataMask": {
-                "extraFormData": {"time_range": "Last 7 days"},
-                "filterState": {"value": "Last 7 days"},
-            },
-            "scope": scope,
-            "type": "NATIVE_FILTER",
-        },
         {
             "id": "NATIVE_FILTER-CATEGORY",
             "name": "Категория товаров",
@@ -243,7 +239,15 @@ def _metric_name(name: str) -> str:
 
 def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
     orders_metric = _metric_name("revenue_rub")
-    count_metric = _metric_name("orders_total")
+    # Use an explicit ad-hoc SQL metric in the chart itself. This avoids relying
+    # on a stale saved SqlMetric reference in Superset metadata and guarantees
+    # that the chart sums order counts from the SummingMergeTree aggregate table.
+    count_metric = {
+        "expressionType": "SQL",
+        "sqlExpression": "SUM(orders_count)",
+        "label": "Количество заказов",
+        "hasCustomLabel": True,
+    }
     return [
         {
             "name": "Динамика заказов (15 минут)",
@@ -431,6 +435,7 @@ def _create_or_update_dashboard(db: Any, Dashboard: Any, admin: Any,
         "filter_scopes": {},
         "default_filters": "{}",
         "color_scheme": "supersetColors",
+        "show_chart_timestamps": True,
     }
 
     dashboard.dashboard_title = DASHBOARD_TITLE
@@ -490,6 +495,8 @@ def provision() -> None:
         database.allow_ctas = False
         database.allow_cvas = False
         database.allow_dml = False
+        # Explicitly bypass database-level chart-result cache as well.
+        database.cache_timeout = -1
         database.extra = _json({
             "metadata_params": {},
             "engine_params": {},

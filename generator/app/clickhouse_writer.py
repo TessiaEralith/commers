@@ -60,7 +60,8 @@ class ClickHouseWriter:
         rows = self._query_with_retry(
             """SELECT user_id, registered_at, age, gender, city_tier,
                       loyalty_level, tenure_days, is_active
-               FROM customers FINAL"""
+               FROM customers FINAL
+               ORDER BY user_id"""
         )
         columns = (
             "user_id", "registered_at", "age", "gender", "city_tier",

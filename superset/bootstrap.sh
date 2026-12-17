@@ -6,7 +6,13 @@ echo "[superset] Applying metadata database migrations..."
 superset db upgrade
 
 echo "[superset] Ensuring administrator account exists..."
-if superset fab list-users 2>/dev/null | awk '{print $1}' | grep -Fxq "${SUPERSET_ADMIN_USERNAME}"; then
+if superset fab list-users 2>/dev/null | awk -v target="${SUPERSET_ADMIN_USERNAME}" '
+  /^username:/ {
+    sub(/^username:[[:space:]]*/, "")
+    if ($0 == target) found = 1
+  }
+  END { exit !found }
+'; then
   echo "[superset] Admin '${SUPERSET_ADMIN_USERNAME}' already exists."
 else
   superset fab create-admin \

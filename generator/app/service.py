@@ -10,7 +10,9 @@ from pathlib import Path
 from threading import Event
 
 from .config import Settings
-from .dynamics import activity_multiplier, backfill_dates, daily_trend_factor
+from .dynamics import (
+    activity_multiplier, backfill_dates, daily_trend_factor, sample_poisson,
+)
 from .factory import CUSTOMER_COLUMNS, ORDER_COLUMNS, SESSION_COLUMNS, DataFactory
 from .clickhouse_writer import ClickHouseWriter
 
@@ -35,6 +37,9 @@ class GeneratorService:
         customers = self.writer.load_customers()
         max_user_number = self._max_suffix((row["user_id"] for row in customers), "USR_")
         max_order_number = self.writer.load_max_order_number()
+        # Keep a reproducible seed on a fresh database, but move the random
+        # stream forward when persisted order IDs show that this is a restart.
+        self.rng = random.Random(self.settings.seed + max_order_number)
         self.factory = DataFactory(
             rng=self.rng,
             customers=customers,
@@ -50,9 +55,11 @@ class GeneratorService:
             logger.info("Existing orders found; skipping one-time startup backfill")
 
         logger.info(
-            "Generator started: customers=%d, orders_per_batch=%d, interval=%.2fs, seed=%d",
-            len(self.factory.customers), self.settings.orders_per_batch,
+            "Generator started: customers=%d, target_orders_per_day=%.0f, "
+            "interval=%.2fs, base_seed=%d, resumed_seed=%d",
+            len(self.factory.customers), self.settings.target_orders_per_day,
             self.settings.interval_seconds, self.settings.seed,
+            self.settings.seed + max_order_number,
         )
         while not self.stop_event.is_set():
             started = time.monotonic()
@@ -75,30 +82,47 @@ class GeneratorService:
 
     def _run_backfill(self, now: datetime) -> None:
         assert self.factory is not None
-        days = backfill_dates(now, self.settings.startup_backfill_days)
+        completed_days = backfill_dates(now, self.settings.startup_backfill_days)
+        today = now.astimezone(timezone.utc).date()
+        # In addition to N completed days, backfill the current day only up to
+        # startup time. This removes the midnight-to-startup gap in the charts.
+        days = completed_days + [today]
         if not days or self.settings.backfill_orders_per_day == 0:
             logger.info("Startup backfill disabled by configuration")
             return
         first_day = days[0]
         total_orders = 0
         logger.info(
-            "Generating one-time historical backfill: %d days, target %d orders/day",
-            len(days), self.settings.backfill_orders_per_day,
+            "Generating startup backfill: %d completed days plus current day, "
+            "target %d orders/day",
+            len(completed_days), self.settings.backfill_orders_per_day,
         )
         for day in days:
-            # Complete the one-time backfill once it has begun. This prevents a
-            # graceful stop between days from leaving a partial history which
-            # would be mistaken for a completed backfill on the next start.
+            day_start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+            day_end = min(day_start + timedelta(days=1), now.astimezone(timezone.utc))
+            day_fraction = max(0.0, (day_end - day_start).total_seconds() / 86400.0)
+            if day_fraction <= 0:
+                continue
+
             trend = daily_trend_factor(day, first_day)
-            noise = self.rng.uniform(0.90, 1.10)
-            count = max(1, round(self.settings.backfill_orders_per_day * trend * noise))
+            noise = self.rng.uniform(0.97, 1.03)
+            count = max(0, round(
+                self.settings.backfill_orders_per_day * day_fraction * trend * noise
+            ))
+            if count == 0:
+                logger.info("Backfill skipped %s: startup is too early in the day", day.isoformat())
+                continue
+
             sessions, orders = self.factory.generate_backfill_day(
-                day, count, self.settings.conversion_rate, now
+                day, count, self.settings.conversion_rate, now, end_time=day_end
             )
             self.writer.insert_rows("sessions", SESSION_COLUMNS, sessions, self.settings.batch_size)
             self.writer.insert_rows("orders", ORDER_COLUMNS, orders, self.settings.batch_size)
             total_orders += len(orders)
-            logger.info("Backfilled %s: %d orders, %d sessions", day.isoformat(), len(orders), len(sessions))
+            logger.info(
+                "Backfilled %s through %s: %d orders, %d sessions",
+                day.isoformat(), day_end.isoformat(), len(orders), len(sessions),
+            )
         logger.info("Historical backfill completed: %d orders", total_orders)
 
     def _run_live_batch(self, now: datetime) -> None:
@@ -114,7 +138,17 @@ class GeneratorService:
             self.writer.insert_rows("customers", CUSTOMER_COLUMNS, customer_rows, self.settings.batch_size)
 
         intensity = activity_multiplier(now)
-        order_count = max(1, round(self.settings.orders_per_batch * intensity))
+        expected_orders = (
+            self.settings.target_orders_per_day / 86400.0
+            * self.settings.interval_seconds * intensity
+        )
+        order_count = sample_poisson(self.rng, expected_orders)
+        if order_count == 0:
+            logger.debug(
+                "Live interval without orders: expected=%.4f, activity_multiplier=%.2f",
+                expected_orders, intensity,
+            )
+            return
         order_times = sorted(
             now - timedelta(milliseconds=self.rng.randrange(0, 1500))
             for _ in range(order_count)
@@ -127,8 +161,9 @@ class GeneratorService:
         self.writer.insert_rows("sessions", SESSION_COLUMNS, sessions, self.settings.batch_size)
         self.writer.insert_rows("orders", ORDER_COLUMNS, orders, self.settings.batch_size)
         logger.info(
-            "Live batch: %d sessions, %d orders, activity_multiplier=%.2f",
-            len(sessions), len(orders), intensity,
+            "Live batch: %d sessions, %d orders, expected=%.3f orders/interval, "
+            "activity_multiplier=%.2f",
+            len(sessions), len(orders), expected_orders, intensity,
         )
 
     @staticmethod

@@ -49,18 +49,20 @@ services:
       GENERATOR_ANOMALY_PROBABILITY: ${GENERATOR_ANOMALY_PROBABILITY:-0.015}
       GENERATOR_STARTUP_BACKFILL_DAYS: ${GENERATOR_STARTUP_BACKFILL_DAYS:-7}
       GENERATOR_INITIAL_CUSTOMERS: ${GENERATOR_INITIAL_CUSTOMERS:-1000}
-      GENERATOR_BACKFILL_ORDERS_PER_DAY: ${GENERATOR_BACKFILL_ORDERS_PER_DAY:-300}
+      GENERATOR_TARGET_ORDERS_PER_DAY: ${GENERATOR_TARGET_ORDERS_PER_DAY:-10000}
+      GENERATOR_BACKFILL_ORDERS_PER_DAY: ${GENERATOR_BACKFILL_ORDERS_PER_DAY:-10000}
       GENERATOR_CONVERSION_RATE: ${GENERATOR_CONVERSION_RATE:-0.25}
       GENERATOR_NEW_CUSTOMER_PROBABILITY: ${GENERATOR_NEW_CUSTOMER_PROBABILITY:-0.005}
       GENERATOR_MAX_RETRIES: ${GENERATOR_MAX_RETRIES:-5}
       GENERATOR_BACKOFF_BASE_SECONDS: ${GENERATOR_BACKOFF_BASE_SECONDS:-1}
       GENERATOR_BACKOFF_MAX_SECONDS: ${GENERATOR_BACKOFF_MAX_SECONDS:-30}
       GENERATOR_LOG_LEVEL: ${GENERATOR_LOG_LEVEL:-INFO}
+
     depends_on:
       clickhouse:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "\"import os, time; p='/tmp/generator_heartbeat'; assert os.path.exists(p) and time.time()-os.path.getmtime(p) < 60\""]
+      test: ["CMD", "python", "-c", "import os, time; p='/tmp/generator_heartbeat'; assert os.path.exists(p) and time.time()-os.path.getmtime(p) < 60"]
       interval: 20s
       timeout: 5s
       retries: 3
