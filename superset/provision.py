@@ -91,14 +91,14 @@ def build_dashboard_layout(charts: list[dict[str, Any]]) -> dict[str, Any]:
             "children": ["ROW-1", "ROW-2"],
             "parents": ["ROOT_ID"],
         },
-        "DASHBOARD_VERSION_KEY": "v2",
+        "DASHBOARD_VERSION_KEY": "v3",
     }
 
-    # Row 1: trend (8/12) + KPI (4/12).
-    # Row 2: category donut (4/12) + top customers (8/12).
+    # Row 1: wide trend (9/12) + compact KPI (3/12).
+    # Row 2: compact category donut (4/12) + wide top-10 table (8/12).
     rows = [
-        {"id": "ROW-1", "items": [(0, 8, 52), (3, 4, 52)]},
-        {"id": "ROW-2", "items": [(1, 4, 54), (2, 8, 54)]},
+        {"id": "ROW-1", "items": [(0, 9, 44), (3, 3, 44)]},
+        {"id": "ROW-2", "items": [(1, 4, 50), (2, 8, 50)]},
     ]
 
     for row in rows:
@@ -149,6 +149,7 @@ def _metric_definitions(dataset_name: str) -> list[dict[str, str]]:
     if dataset_name == "orders":
         return [
             {"name": "revenue_rub", "expression": "SUM(order_amount_rub)", "type": "sum", "format": ",.0f"},
+            {"name": "revenue_bn", "expression": "SUM(order_amount_rub) / 1000000000", "type": "sum", "format": ",.2f"},
             {"name": "orders_count", "expression": "COUNT(*)", "type": "count", "format": "SMART_NUMBER"},
             {"name": "returned_orders", "expression": "SUM(is_returned)", "type": "sum", "format": "SMART_NUMBER"},
             {"name": "anomaly_orders", "expression": "SUM(is_anomaly)", "type": "sum", "format": "SMART_NUMBER"},
@@ -222,7 +223,7 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
             "previous_names": ["Количество заказов по минутам"],
             "dataset": aggregate,
             "viz_type": "echarts_timeseries_line",
-            "description": "Сглаженная динамика заказов с шагом 15 минут из Materialized View ClickHouse.",
+            "description": "Количество заказов за каждые 15 минут. Одна ломаная линия без сглаживания и заливки; источник — Materialized View ClickHouse.",
             "params": {
                 "granularity_sqla": "order_minute",
                 "time_grain_sqla": "PT15M",
@@ -230,9 +231,8 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
                 "metrics": [count_metric],
                 "groupby": [],
                 "row_limit": 10000,
-                "seriesType": "smooth",
-                "area": True,
-                "opacity": 0.16,
+                "seriesType": "line",
+                "area": False,
                 "markerEnabled": False,
                 "show_legend": False,
                 "rich_tooltip": True,
@@ -263,13 +263,15 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
                 "row_limit": 10,
                 "sort_by_metric": True,
                 "donut": True,
-                "innerRadius": 48,
-                "outerRadius": 78,
-                "show_labels": True,
-                "label_type": "key_percent",
-                "labels_outside": False,
-                "label_line": False,
-                "show_total": True,
+                "innerRadius": 52,
+                "outerRadius": 72,
+                # No text is drawn over slices; category names live in the legend.
+                "show_labels": False,
+                "show_legend": True,
+                "legendType": "plain",
+                "legendOrientation": "right",
+                "legendMargin": 8,
+                "show_total": False,
                 "number_format": ",.0f",
                 "color_scheme": "supersetColors",
                 "adhoc_filters": [],
@@ -292,10 +294,31 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
                 "order_by_cols": [_json([orders_metric, False])],
                 "order_desc": True,
                 "row_limit": 10,
+                "page_length": 10,
                 "server_pagination": False,
-                "server_page_length": 10,
                 "show_cell_bars": False,
+                "align_pn": False,
                 "color_pn": False,
+                "include_search": False,
+                "column_config": {
+                    "user_id": {
+                        "columnWidth": 150,
+                        "horizontalAlign": "left",
+                        "truncateLongCells": True,
+                    },
+                    "Revenue Rub": {
+                        "columnWidth": 220,
+                        "horizontalAlign": "right",
+                        "d3NumberFormat": ",.0f",
+                        "showCellBars": False,
+                    },
+                    "Orders Count": {
+                        "columnWidth": 130,
+                        "horizontalAlign": "right",
+                        "d3NumberFormat": ",.0f",
+                        "showCellBars": False,
+                    },
+                },
                 "table_timestamp_format": "smart_date",
                 "adhoc_filters": [],
                 "extra_form_data": {},
@@ -308,9 +331,11 @@ def _chart_specs(orders: Any, aggregate: Any) -> list[dict[str, Any]]:
             "description": "Суммарная выручка за интервал, выбранный фильтром времени.",
             "params": {
                 "time_range": "Last 7 days",
-                "metric": orders_metric,
-                "subheader": "рублей за выбранный период",
-                "y_axis_format": ",.0f",
+                "metric": "revenue_bn",
+                "subheader": "млрд ₽ за выбранный период",
+                "header_font_size": 0.3,
+                "subheader_font_size": 0.125,
+                "y_axis_format": ",.2f",
                 "adhoc_filters": [],
                 "extra_form_data": {},
             },
@@ -379,7 +404,7 @@ def _create_or_update_dashboard(db: Any, Dashboard: Any, admin: Any,
     dashboard.dashboard_title = DASHBOARD_TITLE
     dashboard.description = (
         "Мониторинг выручки, заказов, категорий и покупателей. "
-        "График минутной динамики построен на Materialized View ClickHouse. "
+        "Линейный график построен на Materialized View ClickHouse; KPI выручки показан в миллиардах рублей. "
         "Дашборд обновляется каждые 30 секунд."
     )
     dashboard.position_json = _json(layout)
